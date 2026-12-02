@@ -3,7 +3,7 @@
 Read when you need to know what to do next. Requirements are in [brief.md](brief.md).
 
 ## Status
-M1 scaffold done locally (CI run pending first push). M2 built locally: 9-column board, SQLite `cards` table, drag-drop move API (tests pass; not yet verified in a browser). Next: finish M2 check, then M3 per-card settings.
+M1 scaffold and M2 board committed (CI run pending first push; M2 browser reload check still manual). M3 built locally: per-card settings, `buildArgs`/`spawnClaude` with fake `claude` tests. Next: M4 run, Stop, live log.
 
 ## Milestones
 | # | Milestone | Done when |
