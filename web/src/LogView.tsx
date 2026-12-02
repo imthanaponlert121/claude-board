@@ -36,7 +36,7 @@ function Event({ e }: { e: LogEvent }) {
 }
 
 /** Readable run output: messages, file changes and a final summary, with a toggle for the raw log. */
-export function LogView({ log, pre }: { log: string; pre: React.RefObject<HTMLDivElement | null> }) {
+export function LogView({ log, pre }: { log: string; pre: React.RefObject<HTMLDivElement> }) {
   const [raw, setRaw] = useState(false);
   const events = useMemo(() => parseLog(log), [log]);
   return (
