@@ -6,6 +6,9 @@ import { readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { SETTING_KEYS, validateSettings } from "./settings.js";
+import { TEMPLATES } from "./templates.js";
+import { addDays, localDate, localTime } from "./scheduler.js";
+import { calendarEvents, dashboard, listConnectors, scheduleIcs } from "./insights.js";
 
 export const COLUMNS = [
   "Todolist", "Send-To-Claude", "Planning", "Reviewing", "Working",
@@ -35,8 +38,20 @@ export function createApp(db?: Db, runner = db ? new Runner(db, process.env.CLAU
   });
 
   app.get("/api/columns", (c) => c.json(COLUMNS));
+  app.get("/api/templates", (c) => c.json(TEMPLATES));
 
-  const SEL = `SELECT id, title, prompt, "column", position, plan_text, run_cap, runs_used, ${SETTING_KEYS.join(", ")} FROM cards`;
+  app.get("/api/dashboard", (c) => c.json(dashboard(db)));
+  app.get("/api/calendar", (c) => {
+    const from = c.req.query("from") ?? "", to = c.req.query("to") ?? "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return c.json({ error: "from and to (YYYY-MM-DD) required" }, 400);
+    return c.json(calendarEvents(db, from, to));
+  });
+  app.get("/api/calendar.ics", (c) => c.body(scheduleIcs(db), 200, { "content-type": "text/calendar; charset=utf-8" }));
+  app.get("/api/connectors", async (c) => {
+    try { return c.json(await listConnectors()); } catch { return c.json({ error: "could not run `claude mcp list`" }, 502); }
+  });
+
+  const SEL = `SELECT id, title, prompt, "column", position, plan_text, run_cap, runs_used, schedule_time, schedule_every_days, schedule_date, auto_run, cloned_from, ${SETTING_KEYS.join(", ")} FROM cards`;
 
   app.get("/api/cards", (c) => c.json(db.prepare(`${SEL} ORDER BY position, id`).all()));
 
@@ -46,6 +61,13 @@ export function createApp(db?: Db, runner = db ? new Runner(db, process.env.CLAU
     if (!title) return c.json({ error: "title required" }, 400);
     const prompt = typeof body.prompt === "string" ? body.prompt : "";
     const info = db.prepare("INSERT INTO cards (title, prompt, run_cap) VALUES (?, ?, 2)").run(title, prompt);
+    if (body.template !== undefined) {
+      const t = TEMPLATES.find((x) => x.id === body.template);
+      if (!t) return c.json({ error: "unknown template" }, 400);
+      const keys = Object.keys(t.settings);
+      db.prepare(`UPDATE cards SET ${keys.map((k) => `${k} = @${k}`).join(", ")} WHERE id = @id`)
+        .run({ ...t.settings, id: info.lastInsertRowid });
+    }
     const card = db.prepare(`${SEL} WHERE id = ?`).get(info.lastInsertRowid);
     return c.json(card, 201);
   });
@@ -77,6 +99,51 @@ export function createApp(db?: Db, runner = db ? new Runner(db, process.env.CLAU
         .run({ ...r.patch, id: c.req.param("id") });
       if (info.changes === 0) return c.json({ error: "not found" }, 404);
     }
+    const card = db.prepare(`${SEL} WHERE id = ?`).get(c.req.param("id"));
+    return card ? c.json(card) : c.json({ error: "not found" }, 404);
+  });
+
+  // Delete a card and its runs. Refused while a run is active (Stop it first).
+  app.delete("/api/cards/:id", (c) => {
+    const id = Number(c.req.param("id"));
+    if (!db.prepare("SELECT 1 FROM cards WHERE id = ?").get(id)) return c.json({ error: "not found" }, 404);
+    if (runner!.isRunning(id)) return c.json({ error: "card is running; stop it first" }, 409);
+    db.transaction(() => {
+      db.prepare("DELETE FROM runs WHERE card_id = ?").run(id);
+      db.prepare("DELETE FROM cards WHERE id = ?").run(id);
+    })();
+    return c.json({ ok: true });
+  });
+
+  // Daily schedule: time "HH:MM" ('' clears) and opt-in auto_run.
+  app.patch("/api/cards/:id/schedule", async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const sets: string[] = []; const vals: Record<string, string | number> = { id: c.req.param("id") };
+    if (body.schedule_time !== undefined) {
+      if (typeof body.schedule_time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$|^$/.test(body.schedule_time)) return c.json({ error: "schedule_time must be HH:MM or empty" }, 400);
+      sets.push("schedule_time = @schedule_time"); vals.schedule_time = body.schedule_time;
+    }
+    if (body.schedule_every_days !== undefined) {
+      const n = body.schedule_every_days;
+      if (!Number.isInteger(n) || n < 1 || n > 365) return c.json({ error: "schedule_every_days must be an integer 1-365" }, 400);
+      sets.push("schedule_every_days = @schedule_every_days"); vals.schedule_every_days = n;
+    }
+    if (body.schedule_date !== undefined) {
+      const d = body.schedule_date;
+      if (typeof d !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(d) || addDays(d, 0) !== d) return c.json({ error: "schedule_date must be a valid YYYY-MM-DD" }, 400);
+      sets.push("schedule_date = @schedule_date"); vals.schedule_date = d;
+    }
+    if (body.auto_run !== undefined) {
+      if (typeof body.auto_run !== "boolean") return c.json({ error: "auto_run must be boolean" }, 400);
+      sets.push("auto_run = @auto_run"); vals.auto_run = body.auto_run ? 1 : 0;
+    }
+    if (body.schedule_time && body.schedule_date === undefined) {
+      // First schedule with no date chosen: start today, or tomorrow if that time has already passed.
+      const now = new Date();
+      sets.push("schedule_date = CASE WHEN schedule_date = '' THEN @auto_date ELSE schedule_date END");
+      vals.auto_date = body.schedule_time <= localTime(now) ? addDays(localDate(now), 1) : localDate(now);
+    }
+    if (sets.length && db.prepare(`UPDATE cards SET ${sets.join(", ")} WHERE id = @id`).run(vals).changes === 0) return c.json({ error: "not found" }, 404);
     const card = db.prepare(`${SEL} WHERE id = ?`).get(c.req.param("id"));
     return card ? c.json(card) : c.json({ error: "not found" }, 404);
   });
@@ -140,7 +207,13 @@ export function createApp(db?: Db, runner = db ? new Runner(db, process.env.CLAU
     runner!.stop(Number(c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "not running" }, 409));
 
   app.get("/api/cards/:id/runs", (c) =>
-    c.json(db.prepare("SELECT id, status, exit_code, cost_usd, started_at, ended_at FROM runs WHERE card_id = ? ORDER BY id DESC").all(c.req.param("id"))));
+    c.json(db.prepare("SELECT id, kind, status, exit_code, cost_usd, started_at, ended_at FROM runs WHERE card_id = ? ORDER BY id DESC").all(c.req.param("id"))));
+
+  // Full stored transcript of one run (run history).
+  app.get("/api/runs/:id", (c) => {
+    const run = db.prepare("SELECT id, card_id, kind, status, exit_code, cost_usd, started_at, ended_at, log FROM runs WHERE id = ?").get(c.req.param("id"));
+    return run ? c.json(run) : c.json({ error: "not found" }, 404);
+  });
 
   app.get("/api/runs/:id/stream", (c) => {
     const id = Number(c.req.param("id"));

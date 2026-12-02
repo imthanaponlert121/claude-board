@@ -82,3 +82,16 @@ describe("folder picker", () => {
     expect((await app.request(`/api/fs/dirs?path=${encodeURIComponent(join(root, "nope"))}`)).status).toBe(400);
   });
 });
+
+describe("card delete", () => {
+  it("DELETE removes the card and its runs, 404 when missing", async () => {
+    const db = openDb(":memory:");
+    const app = createApp(db);
+    const card = await (await app.request("/api/cards", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title: "A" }) })).json();
+    db.prepare("INSERT INTO runs (card_id, status) VALUES (?, 'done')").run(card.id);
+    expect((await app.request(`/api/cards/${card.id}`, { method: "DELETE" })).status).toBe(200);
+    expect(await (await app.request("/api/cards")).json()).toEqual([]);
+    expect(db.prepare("SELECT count(*) n FROM runs").get()).toEqual({ n: 0 });
+    expect((await app.request(`/api/cards/${card.id}`, { method: "DELETE" })).status).toBe(404);
+  });
+});

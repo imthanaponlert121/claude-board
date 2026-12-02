@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { Db } from "./db.js";
 import { buildPlanPrompt, planSettings, spawnClaude, type Spawned } from "./claude.js";
+import type { Notifier } from "./notify.js";
 import { SETTING_KEYS, type CardSettings } from "./settings.js";
 
 export const MAX_CONCURRENT_RUNS = 2; // global cap (Critical Rule 3)
@@ -13,7 +14,7 @@ export class Runner {
   private active = new Map<number, { spawned: Spawned; stopped: boolean }>();
   private bus = new EventEmitter();
 
-  constructor(private db: Db, private bin?: string) { this.bus.setMaxListeners(0); }
+  constructor(private db: Db, private bin?: string, private notify?: Notifier) { this.bus.setMaxListeners(0); }
 
   /** Run on a card. A card in Send-To-Claude gets a cheap plan-mode call (not counted); anything else is a counted Working run. */
   start(cardId: number, extra = ""): RunResult {
@@ -66,10 +67,18 @@ export class Runner {
       } else {
         this.db.prepare('UPDATE cards SET "column" = ? WHERE id = ?').run(status === "done" ? "Wait-For-Approve" : "Failed", cardId);
       }
+      if (status !== "stopped" && !(kind === "plan" && status === "done")) {
+        const t = (this.db.prepare("SELECT title FROM cards WHERE id = ?").get(cardId) as { title: string } | undefined)?.title;
+        if (t) this.notify?.(status === "done" ? "Ready for approval" : "Run failed", `${t} (${status})`);
+      }
       this.active.delete(runId);
       this.bus.emit(`run:${runId}`, { type: "end", status });
     });
     return { run: runId };
+  }
+
+  isRunning(cardId: number): boolean {
+    return [...this.active.keys()].some((id) => this.cardOf(id) === cardId);
   }
 
   /** Kills the running process for a card. Returns false when nothing is running. */

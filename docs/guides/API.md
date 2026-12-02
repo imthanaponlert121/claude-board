@@ -6,6 +6,8 @@ Status: built so far: `GET /api/health`, `GET /api/columns`, `GET/POST /api/card
 
 - REST over JSON, behind app-password session cookie. No public access.
 - Resources: `cards`, `columns`, `runs`, `templates`, `schedules`, `settings`.
+- Views: `GET /api/dashboard` (counts, running, recent runs, 14-day runs), `GET /api/calendar?from=&to=` (scheduled occurrences + past runs), `GET /api/calendar.ics` (recurring cards as iCal for Google Calendar), `GET /api/connectors` (parsed `claude mcp list`, cached 60 s, no tokens used).
+- Templates carry `name`, `tagline`, `description`, `examples`; ids stay `easy|medium|hard`.
 - Card actions: `POST /cards/:id/run`, `/stop`, `/approve` (built, plan), `/approve-result`, `/reject`, `/request-changes`, `/grant` (built), `/retry`.
 - Live log: Server-Sent Events at `GET /runs/:id/stream`, relaying `claude -p --output-format stream-json`.
 - State changes go through one server-side transition function. The UI never sets a column directly for automated stages.
