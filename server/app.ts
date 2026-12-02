@@ -33,6 +33,23 @@ export function createApp(db?: Db, runner = db ? new Runner(db, process.env.CLAU
     return c.json(card, 201);
   });
 
+  app.patch("/api/cards/:id", async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const sets: string[] = [];
+    const vals: Record<string, string> = { id: c.req.param("id") };
+    if (body.title !== undefined) {
+      if (typeof body.title !== "string" || !body.title.trim()) return c.json({ error: "title required" }, 400);
+      sets.push("title = @title"); vals.title = body.title.trim();
+    }
+    if (body.prompt !== undefined) {
+      if (typeof body.prompt !== "string") return c.json({ error: "prompt must be a string" }, 400);
+      sets.push("prompt = @prompt"); vals.prompt = body.prompt;
+    }
+    if (sets.length) db.prepare(`UPDATE cards SET ${sets.join(", ")} WHERE id = @id`).run(vals);
+    const card = db.prepare(`${SEL} WHERE id = ?`).get(c.req.param("id"));
+    return card ? c.json(card) : c.json({ error: "not found" }, 404);
+  });
+
   app.patch("/api/cards/:id/settings", async (c) => {
     const body = await c.req.json().catch(() => ({}));
     const r = validateSettings(body);

@@ -55,4 +55,14 @@ describe("cards", () => {
     const res = await app.request("/api/cards/999/move", json({ column: "Done" }));
     expect(res.status).toBe(404);
   });
+
+  it("PATCH card edits title and prompt, rejects blank title", async () => {
+    const app = createApp(openDb(":memory:"));
+    const j = { "content-type": "application/json" };
+    const card = await (await app.request("/api/cards", { method: "POST", headers: j, body: JSON.stringify({ title: "A" }) })).json();
+    const ok = await app.request(`/api/cards/${card.id}`, { method: "PATCH", headers: j, body: JSON.stringify({ prompt: "do x" }) });
+    expect(await ok.json()).toMatchObject({ title: "A", prompt: "do x" });
+    expect((await app.request(`/api/cards/${card.id}`, { method: "PATCH", headers: j, body: JSON.stringify({ title: " " }) })).status).toBe(400);
+    expect((await app.request("/api/cards/99", { method: "PATCH", headers: j, body: "{}" })).status).toBe(404);
+  });
 });

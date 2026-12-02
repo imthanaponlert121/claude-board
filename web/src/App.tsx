@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-type Card = { id: number; title: string; prompt: string; column: string };
+type Card = {
+  id: number; title: string; prompt: string; column: string;
+  directory: string; model: string; max_budget_usd: number; max_turns: number; timeout_sec: number;
+};
+const patchJson = (url: string, body: unknown) =>
+  fetch(url, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 const AUTOMATED = ["Planning", "Working", "Checking"];
 
@@ -13,6 +18,8 @@ function RunPanel({ card, onChange }: { card: Card; onChange: () => void }) {
   const [status, setStatus] = useState("");
   const [err, setErr] = useState("");
   const es = useRef<EventSource | null>(null);
+  const changed = useRef(onChange);
+  changed.current = onChange;
   const pre = useRef<HTMLPreElement>(null);
 
   const watch = useCallback((runId: number) => {
@@ -25,9 +32,9 @@ function RunPanel({ card, onChange }: { card: Card; onChange: () => void }) {
     src.addEventListener("end", (e) => {
       setStatus(JSON.parse((e as MessageEvent).data).status);
       src.close();
-      onChange();
+      changed.current();
     });
-  }, [onChange]);
+  }, []);
 
   // Switching cards: close the old stream and attach to the card's latest run, if any.
   useEffect(() => {
@@ -55,9 +62,38 @@ function RunPanel({ card, onChange }: { card: Card; onChange: () => void }) {
     if (!r.ok) setErr((await r.json()).error);
   }
 
+  async function save(patch: Partial<Card>) {
+    const { title, prompt, ...settings } = patch;
+    if (title !== undefined || prompt !== undefined) await patchJson(`/api/cards/${card.id}`, { title, prompt });
+    if (Object.keys(settings).length) {
+      const r = await patchJson(`/api/cards/${card.id}/settings`, settings);
+      if (!r.ok) setErr((await r.json()).error);
+    }
+    onChange();
+  }
+  const num = (k: "max_budget_usd" | "max_turns" | "timeout_sec", label: string) => (
+    <label key={k} style={{ marginRight: 8 }}>{label}{" "}
+      <input type="number" step="any" defaultValue={card[k]} key={`${card.id}-${k}-${card[k]}`} style={{ width: 70 }}
+        onBlur={(e) => { if (Number(e.target.value) !== card[k]) void save({ [k]: Number(e.target.value) }); }} />
+    </label>
+  );
+  const txt = (k: "directory" | "model", label: string, w: number) => (
+    <label key={k} style={{ marginRight: 8 }}>{label}{" "}
+      <input defaultValue={card[k]} key={`${card.id}-${k}-${card[k]}`} style={{ width: w }}
+        onBlur={(e) => { if (e.target.value !== card[k]) void save({ [k]: e.target.value }); }} />
+    </label>
+  );
+
   return (
     <div style={{ marginTop: 12, padding: 8, border: "1px solid #ccc", borderRadius: 6 }}>
       <strong>{card.title}</strong> <small>{status}</small>
+      <div style={{ margin: "6px 0" }}>
+        <textarea defaultValue={card.prompt} key={`${card.id}-p-${card.prompt}`} rows={3} placeholder="Prompt for claude -p"
+          style={{ width: "100%", boxSizing: "border-box" }}
+          onBlur={(e) => { if (e.target.value !== card.prompt) void save({ prompt: e.target.value }); }} />
+        {txt("directory", "Folder", 220)}{txt("model", "Model", 90)}
+        {num("max_budget_usd", "Budget $")}{num("max_turns", "Turns")}{num("timeout_sec", "Timeout s")}
+      </div>
       <div style={{ margin: "6px 0" }}>
         <button onClick={() => void run()} disabled={status === "running"}>Run</button>{" "}
         <button onClick={() => void stop()} disabled={status !== "running"}>Stop</button>
