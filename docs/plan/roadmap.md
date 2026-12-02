@@ -3,7 +3,7 @@
 Read when you need to know what to do next. Requirements are in [brief.md](brief.md).
 
 ## Status
-M1 scaffold and M2 board committed (CI run pending first push; M2 browser reload check still manual). M3 built locally: per-card settings, `buildArgs`/`spawnClaude` with fake `claude` tests. M4 built locally: run, Stop, SSE live log, caps enforced server-side (uncommitted). Next: M4 web UI (Run/Stop buttons, log pane), then M5.
+M1 scaffold and M2 board committed (CI run pending first push; M2 browser reload check still manual). M3 built locally: per-card settings, `buildArgs`/`spawnClaude` with fake `claude` tests. M4 committed: run, Stop, SSE live log, caps enforced server-side, plus web Run/Stop buttons and log pane (UI not yet checked in a browser). Next: M5 plan, review, work flow.
 
 ## Milestones
 | # | Milestone | Done when |
