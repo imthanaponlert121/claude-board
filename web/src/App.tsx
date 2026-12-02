@@ -13,11 +13,38 @@ const AUTOMATED = ["Planning", "Working", "Checking"];
 const post = (url: string, body?: unknown) =>
   fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
 
+/** Lists server-side folders; click to enter, "Select" to choose the current one. */
+function FolderPicker({ start, onPick, onClose }: { start: string; onPick: (p: string) => void; onClose: () => void }) {
+  const [dir, setDir] = useState<{ path: string; parent: string | null; dirs: string[] } | null>(null);
+  const [err, setErr] = useState("");
+  const go = useCallback(async (path?: string) => {
+    const r = await fetch(`/api/fs/dirs${path ? `?path=${encodeURIComponent(path)}` : ""}`);
+    const j = await r.json();
+    if (!r.ok) return setErr(j.error);
+    setErr(""); setDir(j);
+  }, []);
+  useEffect(() => { void go(start || undefined); }, [go, start]);
+  const join = (a: string, b: string) => (a.endsWith("/") ? a + b : `${a}/${b}`);
+  return (
+    <div style={{ border: "1px solid #999", background: "#fff", padding: 6, margin: "4px 0", maxHeight: 220, overflow: "auto" }}>
+      <div><code>{dir?.path}</code></div>
+      {err && <div style={{ color: "#b00" }}>{err}</div>}
+      <button onClick={() => dir && onPick(dir.path)} disabled={!dir}>Select this folder</button>{" "}
+      <button onClick={onClose}>Cancel</button>
+      <ul style={{ listStyle: "none", padding: 0, margin: "4px 0 0" }}>
+        {dir?.parent && <li><a href="#" onClick={(e) => { e.preventDefault(); void go(dir.parent!); }}>..</a></li>}
+        {dir?.dirs.map((d) => <li key={d}><a href="#" onClick={(e) => { e.preventDefault(); void go(join(dir.path, d)); }}>{d}/</a></li>)}
+      </ul>
+    </div>
+  );
+}
+
 /** Detail panel: Run / Stop and a live log fed by the SSE stream. */
 function RunPanel({ card, onChange }: { card: Card; onChange: () => void }) {
   const [log, setLog] = useState("");
   const [status, setStatus] = useState("");
   const [err, setErr] = useState("");
+  const [picking, setPicking] = useState(false);
   const es = useRef<EventSource | null>(null);
   const changed = useRef(onChange);
   changed.current = onChange;
@@ -39,7 +66,7 @@ function RunPanel({ card, onChange }: { card: Card; onChange: () => void }) {
 
   // Switching cards: close the old stream and attach to the card's latest run, if any.
   useEffect(() => {
-    setLog(""); setStatus(""); setErr("");
+    setLog(""); setStatus(""); setErr(""); setPicking(false);
     let live = true;
     void fetch(`/api/cards/${card.id}/runs`).then((r) => r.json()).then((runs: { id: number }[]) => {
       const latest = runs[0];
@@ -105,7 +132,11 @@ function RunPanel({ card, onChange }: { card: Card; onChange: () => void }) {
         <textarea defaultValue={card.prompt} key={`${card.id}-p-${card.prompt}`} rows={3} placeholder="Prompt for claude -p"
           style={{ width: "100%", boxSizing: "border-box" }}
           onBlur={(e) => { if (e.target.value !== card.prompt) void save({ prompt: e.target.value }); }} />
-        {txt("directory", "Folder", 220)}{txt("model", "Model", 90)}
+        {txt("directory", "Folder", 220)}
+        <button onClick={() => setPicking((v) => !v)}>Browse…</button>{" "}
+        {picking && <FolderPicker start={card.directory} onClose={() => setPicking(false)}
+          onPick={(p) => { setPicking(false); void save({ directory: p }); }} />}
+        {txt("model", "Model", 90)}
         {num("max_budget_usd", "Budget $")}{num("max_turns", "Turns")}{num("timeout_sec", "Timeout s")}
       </div>
       <div style={{ margin: "6px 0" }}>

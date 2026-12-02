@@ -66,3 +66,19 @@ describe("cards", () => {
     expect((await app.request("/api/cards/99", { method: "PATCH", headers: j, body: "{}" })).status).toBe(404);
   });
 });
+
+describe("folder picker", () => {
+  it("lists only sub-directories and rejects files and bad paths", async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const root = mkdtempSync(join(tmpdir(), "fsdirs-"));
+    mkdirSync(join(root, "b")); mkdirSync(join(root, "a")); mkdirSync(join(root, ".hidden")); writeFileSync(join(root, "f.txt"), "x");
+    const app = createApp(openDb(":memory:"));
+    const j = await (await app.request(`/api/fs/dirs?path=${encodeURIComponent(root)}`)).json();
+    expect(j.dirs).toEqual(["a", "b"]);
+    expect(j.parent).toBeTruthy();
+    expect((await app.request(`/api/fs/dirs?path=${encodeURIComponent(join(root, "f.txt"))}`)).status).toBe(400);
+    expect((await app.request(`/api/fs/dirs?path=${encodeURIComponent(join(root, "nope"))}`)).status).toBe(400);
+  });
+});

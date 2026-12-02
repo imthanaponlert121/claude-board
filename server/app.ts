@@ -2,6 +2,9 @@ import { Hono } from "hono";
 import type { Db } from "./db.js";
 import { Runner } from "./runner.js";
 import { streamSSE } from "hono/streaming";
+import { readdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, resolve } from "node:path";
 import { SETTING_KEYS, validateSettings } from "./settings.js";
 
 export const COLUMNS = [
@@ -12,10 +15,24 @@ export const COLUMNS = [
 // Columns only the server-side runner may enter (never via the manual move API).
 const AUTOMATED = new Set(["Planning", "Working", "Checking"]);
 
+function isDir(p: string) { try { return statSync(p).isDirectory(); } catch { return false; } }
+
 export function createApp(db?: Db, runner = db ? new Runner(db, process.env.CLAUDE_BIN) : undefined) {
   const app = new Hono();
   app.get("/api/health", (c) => c.json({ ok: true }));
   if (!db) return app;
+
+  // Folder picker: lists sub-directories only (no files), hidden ones skipped. Starts at the home dir.
+  app.get("/api/fs/dirs", (c) => {
+    const path = resolve(c.req.query("path") || homedir());
+    try {
+      if (!statSync(path).isDirectory()) return c.json({ error: "not a directory" }, 400);
+      const dirs = readdirSync(path, { withFileTypes: true })
+        .filter((d) => !d.name.startsWith(".") && (d.isDirectory() || (d.isSymbolicLink() && isDir(resolve(path, d.name)))))
+        .map((d) => d.name).sort((a, b) => a.localeCompare(b));
+      return c.json({ path, parent: dirname(path) === path ? null : dirname(path), dirs });
+    } catch { return c.json({ error: "cannot read directory" }, 400); }
+  });
 
   app.get("/api/columns", (c) => c.json(COLUMNS));
 
