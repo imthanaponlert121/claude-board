@@ -3,7 +3,7 @@
 Read when you need to know what to do next. Requirements are in [brief.md](brief.md).
 
 ## Status
-M1 scaffold and M2 board committed (CI run pending first push; M2 browser reload check still manual). M3 built locally: per-card settings, `buildArgs`/`spawnClaude` with fake `claude` tests. M4 committed: run, Stop, SSE live log, caps enforced server-side, plus web Run/Stop buttons and log pane (UI not yet checked in a browser). M5 server built: plan run (Send-To-Claude -> Planning -> Reviewing), `/approve` with edited plan feeds the Working run, per-card `run_cap` with `/grant`. Next: M5 web (plan editor, Approve, Grant buttons), then M6.
+M1 scaffold and M2 board committed (CI run pending first push; M2 browser reload check still manual). M3 built locally: per-card settings, `buildArgs`/`spawnClaude` with fake `claude` tests. M4 committed: run, Stop, SSE live log, caps enforced server-side, plus web Run/Stop buttons and log pane (UI not yet checked in a browser). M5 server built: plan run (Send-To-Claude -> Planning -> Reviewing), `/approve` with edited plan feeds the Working run, per-card `run_cap` with `/grant`. M5 web built: plan editor + Approve in Reviewing, runs counter and Grant button (UI not yet checked in a browser). Next: M6.
 
 ## Milestones
 | # | Milestone | Done when |

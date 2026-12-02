@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 type Card = {
   id: number; title: string; prompt: string; column: string;
   directory: string; model: string; max_budget_usd: number; max_turns: number; timeout_sec: number;
+  plan_text: string; run_cap: number; runs_used: number;
 };
 const patchJson = (url: string, body: unknown) =>
   fetch(url, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -57,6 +58,19 @@ function RunPanel({ card, onChange }: { card: Card; onChange: () => void }) {
     onChange();
     watch(j.run);
   }
+  async function approve(plan: string) {
+    setErr("");
+    const r = await post(`/api/cards/${card.id}/approve`, { plan_text: plan });
+    const j = await r.json();
+    if (!r.ok) { setErr(j.error); onChange(); return; }
+    onChange();
+    watch(j.run);
+  }
+  async function grant() {
+    const r = await post(`/api/cards/${card.id}/grant`);
+    if (!r.ok) return setErr((await r.json()).error);
+    setErr(""); onChange();
+  }
   async function stop() {
     const r = await post(`/api/cards/${card.id}/stop`);
     if (!r.ok) setErr((await r.json()).error);
@@ -97,8 +111,19 @@ function RunPanel({ card, onChange }: { card: Card; onChange: () => void }) {
       <div style={{ margin: "6px 0" }}>
         <button onClick={() => void run()} disabled={status === "running"}>Run</button>{" "}
         <button onClick={() => void stop()} disabled={status !== "running"}>Stop</button>
+        <small style={{ marginLeft: 8 }}>Working runs {card.runs_used}/{card.run_cap}</small>{" "}
+        {card.run_cap < 2 && <button onClick={() => void grant()}>Grant +1 run</button>}
         {err && <span style={{ color: "#b00", marginLeft: 8 }}>{err}</span>}
       </div>
+      {card.column === "Reviewing" && (
+        <div style={{ margin: "6px 0" }}>
+          <textarea defaultValue={card.plan_text} key={`${card.id}-plan-${card.plan_text}`} rows={8} id={`plan-${card.id}`}
+            placeholder="Plan from Claude (edit before approving)" style={{ width: "100%", boxSizing: "border-box" }} />
+          <button onClick={() => void approve((document.getElementById(`plan-${card.id}`) as HTMLTextAreaElement).value)}>
+            Approve plan &amp; start Working
+          </button>
+        </div>
+      )}
       <pre ref={pre} style={{ background: "#111", color: "#ddd", padding: 8, height: 220, overflow: "auto", whiteSpace: "pre-wrap", margin: 0 }}>{log}</pre>
     </div>
   );
