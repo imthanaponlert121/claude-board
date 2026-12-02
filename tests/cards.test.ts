@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { createApp } from "../server/app.js";
+import { openDb } from "../server/db.js";
+
+const json = (body: unknown) => ({
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+describe("cards", () => {
+  it("lists the 9 columns in order", async () => {
+    const app = createApp(openDb(":memory:"));
+    const cols = await (await app.request("/api/columns")).json();
+    expect(cols).toHaveLength(9);
+    expect(cols[0]).toBe("Todolist");
+    expect(cols[8]).toBe("Done");
+  });
+
+  it("creates a card in Todolist", async () => {
+    const app = createApp(openDb(":memory:"));
+    const res = await app.request("/api/cards", json({ title: "A", prompt: "p" }));
+    expect(res.status).toBe(201);
+    const card = await res.json();
+    expect(card).toMatchObject({ title: "A", column: "Todolist" });
+  });
+
+  it("rejects an empty title", async () => {
+    const app = createApp(openDb(":memory:"));
+    const res = await app.request("/api/cards", json({ title: " " }));
+    expect(res.status).toBe(400);
+  });
+
+  it("moves a card manually and persists the move", async () => {
+    const db = openDb(":memory:");
+    const app = createApp(db);
+    const card = await (await app.request("/api/cards", json({ title: "A" }))).json();
+    const res = await app.request(`/api/cards/${card.id}/move`, json({ column: "Send-To-Claude" }));
+    expect(res.status).toBe(200);
+    const list = await (await createApp(db).request("/api/cards")).json();
+    expect(list[0].column).toBe("Send-To-Claude");
+  });
+
+  it("blocks manual moves into automated columns", async () => {
+    const app = createApp(openDb(":memory:"));
+    const card = await (await app.request("/api/cards", json({ title: "A" }))).json();
+    for (const column of ["Planning", "Working", "Checking"]) {
+      const res = await app.request(`/api/cards/${card.id}/move`, json({ column }));
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("404s on unknown card", async () => {
+    const app = createApp(openDb(":memory:"));
+    const res = await app.request("/api/cards/999/move", json({ column: "Done" }));
+    expect(res.status).toBe(404);
+  });
+});

@@ -24,7 +24,7 @@ docker compose up -d --build
 | Layer | Technology |
 |-------|------------|
 | Language | TypeScript |
-| Backend | Node, Hono or Fastify (undecided) |
+| Backend | Node, Hono, better-sqlite3, Vitest |
 | Frontend | React, drag-and-drop board |
 | Data | SQLite |
 | Runner | `claude -p` child process, stream-json output |

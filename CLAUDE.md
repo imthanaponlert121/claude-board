@@ -42,6 +42,7 @@ npm run build
 | [tests/](tests/) | Unit and integration tests, fake `claude` |
 | [scripts/](scripts/) | Dev and deploy scripts |
 | [.claude/](.claude/) | Hooks and settings |
+| [.github/](.github/) | CI workflow |
 
 ## Docs
 | Doc | Read when |

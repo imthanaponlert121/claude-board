@@ -3,7 +3,7 @@
 Read when you need to know what to do next. Requirements are in [brief.md](brief.md).
 
 ## Status
-Planning done, repo scaffolded (docs and hooks only). Next: M1, scaffold server, web and tests.
+M1 scaffold done locally (CI run pending first push). M2 built locally: 9-column board, SQLite `cards` table, drag-drop move API (tests pass; not yet verified in a browser). Next: finish M2 check, then M3 per-card settings.
 
 ## Milestones
 | # | Milestone | Done when |

@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/session-start.js\""
+            "command": "node \"$(git rev-parse --show-toplevel)/.claude/hooks/session-start.js\""
           }
         ]
       }
@@ -15,7 +15,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/token-guard.js\""
+            "command": "node \"$(git rev-parse --show-toplevel)/.claude/hooks/token-guard.js\""
           }
         ]
       }
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/token-guard.js\""
+            "command": "node \"$(git rev-parse --show-toplevel)/.claude/hooks/token-guard.js\""
           }
         ]
       }
@@ -34,6 +34,6 @@
   },
   "statusLine": {
     "type": "command",
-    "command": "node .claude/hooks/token-guard.js"
+    "command": "node \"$(git rev-parse --show-toplevel)/.claude/hooks/token-guard.js\""
   }
 }

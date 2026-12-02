@@ -2,7 +2,8 @@
 
 Read when changing the schema or writing a migration.
 
-Status: not implemented. Planned SQLite tables; update as built.
+Status: only `cards` (id, title, prompt, column, position, created_at) exists, in `server/migrations/001_cards.sql`. Migrations run at startup via `server/db.ts`. Rest below is planned.
+Build note: `tsc` does not copy `.sql` files to `dist/`; fix before the Docker build (M-deploy).
 
 - `cards`: title, prompt, column, directory, model, tier, loop_limit, max_budget_usd, max_turns, permission_mode, allowed_tools, disallowed_tools, connectors, extra_args, run_cap, runs_used, plan_text, result_md.
 - `runs`: card_id, kind (plan, work), started/ended, exit_code, tokens in/out, cost_usd, transcript path.
