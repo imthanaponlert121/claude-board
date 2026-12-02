@@ -27,3 +27,26 @@ export function spawnClaude(s: CardSettings, prompt: string, bin = process.env.C
   });
   return { child, done };
 }
+
+/** Prompt for the Planning stage: review the task first, then write one final plan. Never asks the user anything. */
+export function buildPlanPrompt(task: string): string {
+  return [
+    "You are in the Planning stage. Work in two steps, silently.",
+    "Step 1: review the task below. Work out what is being asked, what is unclear or missing, and which parts of the project it touches (read files if needed, change nothing).",
+    "Step 2: write the plan that fulfils the reviewed task.",
+    "",
+    "Rules:",
+    "- Do not ask the user any question. Where something is unclear, pick the most reasonable option and list it under Assumptions.",
+    "- Your whole reply is the final plan, in plain text only (no markdown symbols such as #, *, backticks or tables). Use short labelled sections: Goal, Assumptions, Steps (numbered), Files likely to change, How to check it works.",
+    "- Do not include your review notes, greetings or any text outside the plan.",
+    "",
+    "Task:",
+    task,
+  ].join("\n");
+}
+
+/** Settings for the plan call: plan mode, and the interactive question tool is off since nobody can answer in a headless run. */
+export function planSettings<T extends CardSettings>(s: T): T {
+  const off = ["AskUserQuestion", s.disallowed_tools].filter(Boolean).join(" ");
+  return { ...s, permission_mode: "plan", disallowed_tools: off };
+}

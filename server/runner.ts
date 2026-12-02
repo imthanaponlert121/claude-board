@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import type { Db } from "./db.js";
-import { spawnClaude, type Spawned } from "./claude.js";
+import { buildPlanPrompt, planSettings, spawnClaude, type Spawned } from "./claude.js";
 import { SETTING_KEYS, type CardSettings } from "./settings.js";
 
 export const MAX_CONCURRENT_RUNS = 2; // global cap (Critical Rule 3)
@@ -32,7 +32,7 @@ export class Runner {
     this.db.prepare('UPDATE cards SET "column" = ?, runs_used = runs_used + ? WHERE id = ?')
       .run(kind === "plan" ? "Planning" : "Working", kind === "plan" ? 0 : 1, cardId);
     const spawned = kind === "plan"
-      ? spawnClaude({ ...card, permission_mode: "plan" }, `Plan how to do this task. Do not change anything.\n\n${card.prompt}`, this.bin)
+      ? spawnClaude(planSettings(card), buildPlanPrompt(card.prompt), this.bin)
       : spawnClaude(card, [card.prompt, card.plan_text.trim() && `Approved plan:\n${card.plan_text}`, extra.trim() && `Changes requested after review:\n${extra}`]
           .filter(Boolean).join("\n\n"), this.bin);
     const entry = { spawned, stopped: false };

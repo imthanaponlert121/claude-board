@@ -38,7 +38,7 @@ S10 (F6): User must be able to schedule a card so that clones appear on tick. Do
 
 # Decisions log
 New standalone app, not a Kanboard plugin - full control of the run model
-Planning is a cheap plan-mode call, not counted as a run - keeps the cap meaningful
+Planning is a cheap plan-mode call that first reviews the prompt, never asks the user questions (assumptions go in the plan) and returns only the final plain-text plan;, not counted as a run - keeps the cap meaningful
 Working+Checking is one run - one `claude -p` call
 Global concurrency limit configurable, default 1 - predictable tokens
 Git worktree per card if repo, else direct - protect code, support non-code
