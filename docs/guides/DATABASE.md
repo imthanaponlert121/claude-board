@@ -2,7 +2,7 @@
 
 Read when changing the schema or writing a migration.
 
-Status: only `cards` exists (`001_cards.sql`; `002_card_settings.sql` adds directory, model, max_budget_usd, max_turns, timeout_sec, permission_mode, allowed_tools, disallowed_tools, mcp_config, extra_args). Migrations run at startup via `server/db.ts`. Rest below is planned.
+Status: only `cards` exists (`001_cards.sql`; `002_card_settings.sql` adds directory, model, max_budget_usd, max_turns, timeout_sec, permission_mode, allowed_tools, disallowed_tools, mcp_config, extra_args). `003_runs.sql` adds `runs` (card_id, status running|done|failed|stopped|timeout, exit_code, cost_usd, log, started_at, ended_at). Migrations run at startup via `server/db.ts`. Rest below is planned.
 Build note: `tsc` does not copy `.sql` files to `dist/`; fix before the Docker build (M-deploy).
 
 - `cards`: title, prompt, column, directory, model, tier, loop_limit, max_budget_usd, max_turns, permission_mode, allowed_tools, disallowed_tools, connectors, extra_args, run_cap, runs_used, plan_text, result_md.

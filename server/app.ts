@@ -1,5 +1,7 @@
 import { Hono } from "hono";
 import type { Db } from "./db.js";
+import { Runner } from "./runner.js";
+import { streamSSE } from "hono/streaming";
 import { SETTING_KEYS, validateSettings } from "./settings.js";
 
 export const COLUMNS = [
@@ -10,7 +12,7 @@ export const COLUMNS = [
 // Columns only the server-side runner may enter (never via the manual move API).
 const AUTOMATED = new Set(["Planning", "Working", "Checking"]);
 
-export function createApp(db?: Db) {
+export function createApp(db?: Db, runner = db ? new Runner(db, process.env.CLAUDE_BIN) : undefined) {
   const app = new Hono();
   app.get("/api/health", (c) => c.json({ ok: true }));
   if (!db) return app;
@@ -52,6 +54,32 @@ export function createApp(db?: Db) {
     const info = db.prepare('UPDATE cards SET "column" = ? WHERE id = ?').run(column, c.req.param("id"));
     if (info.changes === 0) return c.json({ error: "not found" }, 404);
     return c.json({ ok: true });
+  });
+
+  app.post("/api/cards/:id/run", (c) => {
+    const r = runner!.start(Number(c.req.param("id")));
+    return "error" in r ? c.json({ error: r.error }, r.status) : c.json({ run: r.run }, 201);
+  });
+
+  app.post("/api/cards/:id/stop", (c) =>
+    runner!.stop(Number(c.req.param("id"))) ? c.json({ ok: true }) : c.json({ error: "not running" }, 409));
+
+  app.get("/api/cards/:id/runs", (c) =>
+    c.json(db.prepare("SELECT id, status, exit_code, cost_usd, started_at, ended_at FROM runs WHERE card_id = ? ORDER BY id DESC").all(c.req.param("id"))));
+
+  app.get("/api/runs/:id/stream", (c) => {
+    const id = Number(c.req.param("id"));
+    if (!db.prepare("SELECT 1 FROM runs WHERE id = ?").get(id)) return c.json({ error: "not found" }, 404);
+    return streamSSE(c, async (stream) => {
+      let finish!: () => void;
+      const ended = new Promise<void>((r) => (finish = r));
+      const off = runner!.subscribe(id, (e) => {
+        void stream.writeSSE({ event: e.type, data: JSON.stringify(e) }).then(() => { if (e.type === "end") finish(); });
+      })!;
+      stream.onAbort(() => { off(); finish(); });
+      await ended;
+      off();
+    });
   });
 
   return app;
