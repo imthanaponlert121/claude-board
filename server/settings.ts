@@ -37,5 +37,9 @@ export function validateSettings(p: Record<string, unknown>): { error: string } 
       patch[k] = v.trim();
     }
   }
+  if ("run_cap" in p) {
+    if (p.run_cap !== 1 && p.run_cap !== 2) return { error: "run_cap must be 1 or 2" };
+    patch.run_cap = p.run_cap;
+  }
   return { patch: patch as Partial<CardSettings> };
 }

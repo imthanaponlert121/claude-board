@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LogView } from "./LogView";
 
 type Card = {
   id: number; title: string; prompt: string; column: string;
@@ -7,6 +8,11 @@ type Card = {
 };
 const patchJson = (url: string, body: unknown) =>
   fetch(url, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+const MODELS: [string, string][] = [
+  ["", "Default"], ["opus", "Opus (latest)"], ["sonnet", "Sonnet (latest)"], ["haiku", "Haiku (latest)"],
+  ["claude-fable-5-2", "Fable 5.2"], ["claude-opus-5-5", "Opus 5.5"], ["claude-sonnet-5-5", "Sonnet 5.5"], ["claude-haiku-5-5", "Haiku 5.5"],
+];
 
 const AUTOMATED = ["Planning", "Working", "Checking"];
 
@@ -48,7 +54,7 @@ function RunPanel({ card, onChange }: { card: Card; onChange: () => void }) {
   const es = useRef<EventSource | null>(null);
   const changed = useRef(onChange);
   changed.current = onChange;
-  const pre = useRef<HTMLPreElement>(null);
+  const pre = useRef<HTMLDivElement>(null);
 
   const watch = useCallback((runId: number) => {
     es.current?.close();
@@ -93,18 +99,13 @@ function RunPanel({ card, onChange }: { card: Card; onChange: () => void }) {
     onChange();
     watch(j.run);
   }
-  async function grant() {
-    const r = await post(`/api/cards/${card.id}/grant`);
-    if (!r.ok) return setErr((await r.json()).error);
-    setErr(""); onChange();
-  }
   async function stop() {
     const r = await post(`/api/cards/${card.id}/stop`);
     if (!r.ok) setErr((await r.json()).error);
   }
 
   async function save(patch: Partial<Card>) {
-    const { title, prompt, ...settings } = patch;
+    const { title, prompt, ...settings } = patch as Partial<Card>;
     if (title !== undefined || prompt !== undefined) await patchJson(`/api/cards/${card.id}`, { title, prompt });
     if (Object.keys(settings).length) {
       const r = await patchJson(`/api/cards/${card.id}/settings`, settings);
@@ -116,6 +117,12 @@ function RunPanel({ card, onChange }: { card: Card; onChange: () => void }) {
     <label key={k} style={{ marginRight: 8 }}>{label}{" "}
       <input type="number" step="any" defaultValue={card[k]} key={`${card.id}-${k}-${card[k]}`} style={{ width: 70 }}
         onBlur={(e) => { if (Number(e.target.value) !== card[k]) void save({ [k]: Number(e.target.value) }); }} />
+    </label>
+  );
+  const mins = () => (
+    <label style={{ marginRight: 8 }}>Max time (min){" "}
+      <input type="number" defaultValue={Math.round(card.timeout_sec / 60)} key={`${card.id}-t-${card.timeout_sec}`} style={{ width: 60 }}
+        onBlur={(e) => { const v = Math.round(Number(e.target.value) * 60); if (v !== card.timeout_sec) void save({ timeout_sec: v }); }} />
     </label>
   );
   const txt = (k: "directory" | "model", label: string, w: number) => (
@@ -136,14 +143,26 @@ function RunPanel({ card, onChange }: { card: Card; onChange: () => void }) {
         <button onClick={() => setPicking((v) => !v)}>Browse…</button>{" "}
         {picking && <FolderPicker start={card.directory} onClose={() => setPicking(false)}
           onPick={(p) => { setPicking(false); void save({ directory: p }); }} />}
-        {txt("model", "Model", 90)}
-        {num("max_budget_usd", "Budget $")}{num("max_turns", "Turns")}{num("timeout_sec", "Timeout s")}
+        <label style={{ marginRight: 8 }}>Model{" "}
+          <select value={card.model} onChange={(e) => void save({ model: e.target.value })}>
+            {!MODELS.some(([v]) => v === card.model) && <option value={card.model}>{card.model}</option>}
+            {MODELS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          </select>
+        </label>
+        <fieldset style={{ margin: "6px 0", padding: "4px 8px" }}>
+          <legend>One run = Run pressed until Wait-For-Approve or a problem</legend>
+          {num("max_budget_usd", "Max cost $")}{mins()}
+          <label>Max runs{" "}
+            <select value={card.run_cap} onChange={(e) => void save({ run_cap: Number(e.target.value) })}>
+              <option value={1}>1</option><option value={2}>2</option>
+            </select>
+          </label>{" "}<small>used {card.runs_used}/{card.run_cap}</small>
+          <details><summary>Advanced</summary>{num("max_turns", "Max turns")}</details>
+        </fieldset>
       </div>
       <div style={{ margin: "6px 0" }}>
         <button onClick={() => void run()} disabled={status === "running"}>Run</button>{" "}
         <button onClick={() => void stop()} disabled={status !== "running"}>Stop</button>
-        <small style={{ marginLeft: 8 }}>Working runs {card.runs_used}/{card.run_cap}</small>{" "}
-        {card.run_cap < 2 && <button onClick={() => void grant()}>Grant +1 run</button>}
         {err && <span style={{ color: "#b00", marginLeft: 8 }}>{err}</span>}
       </div>
       {card.column === "Reviewing" && (
@@ -155,7 +174,7 @@ function RunPanel({ card, onChange }: { card: Card; onChange: () => void }) {
           </button>
         </div>
       )}
-      <pre ref={pre} style={{ background: "#111", color: "#ddd", padding: 8, height: 220, overflow: "auto", whiteSpace: "pre-wrap", margin: 0 }}>{log}</pre>
+      <LogView log={log} pre={pre} />
     </div>
   );
 }
