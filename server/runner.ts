@@ -4,7 +4,7 @@ import { spawnClaude, type Spawned } from "./claude.js";
 import { SETTING_KEYS, type CardSettings } from "./settings.js";
 
 export const MAX_CONCURRENT_RUNS = 2; // global cap (Critical Rule 3)
-export const MAX_CARD_CONCURRENT = 1; // per-card concurrent cap; per-card totals/grants arrive in M5
+export const MAX_CARD_CONCURRENT = 1; // per-card concurrent cap; per-card totals are run_cap/runs_used
 
 export type RunResult = { run: number } | { error: string; status: 400 | 404 | 409 | 429 };
 
@@ -15,23 +15,31 @@ export class Runner {
 
   constructor(private db: Db, private bin?: string) { this.bus.setMaxListeners(0); }
 
+  /** Run on a card. A card in Send-To-Claude gets a cheap plan-mode call (not counted); anything else is a counted Working run. */
   start(cardId: number): RunResult {
-    const card = this.db.prepare(`SELECT id, prompt, ${SETTING_KEYS.join(", ")} FROM cards WHERE id = ?`).get(cardId) as
-      (CardSettings & { id: number; prompt: string }) | undefined;
+    const card = this.db.prepare(`SELECT id, prompt, "column", plan_text, run_cap, runs_used, ${SETTING_KEYS.join(", ")} FROM cards WHERE id = ?`).get(cardId) as
+      (CardSettings & { id: number; prompt: string; column: string; plan_text: string; run_cap: number; runs_used: number }) | undefined;
     if (!card) return { error: "not found", status: 404 };
     if (!card.prompt.trim()) return { error: "card has no prompt", status: 400 };
     const mine = [...this.active.keys()].filter((id) => this.cardOf(id) === cardId).length;
     if (mine >= MAX_CARD_CONCURRENT) return { error: "card already running", status: 409 };
     if (this.active.size >= MAX_CONCURRENT_RUNS) return { error: "global run cap reached", status: 429 };
 
-    const runId = Number(this.db.prepare("INSERT INTO runs (card_id) VALUES (?)").run(cardId).lastInsertRowid);
-    this.db.prepare('UPDATE cards SET "column" = \'Working\' WHERE id = ?').run(cardId);
-    const spawned = spawnClaude(card, card.prompt, this.bin);
+    const kind = card.column === "Send-To-Claude" ? "plan" : "work";
+    if (kind === "work" && card.runs_used >= card.run_cap) return { error: "run cap reached; grant another run", status: 429 };
+
+    const runId = Number(this.db.prepare("INSERT INTO runs (card_id, kind) VALUES (?, ?)").run(cardId, kind).lastInsertRowid);
+    this.db.prepare('UPDATE cards SET "column" = ?, runs_used = runs_used + ? WHERE id = ?')
+      .run(kind === "plan" ? "Planning" : "Working", kind === "plan" ? 0 : 1, cardId);
+    const spawned = kind === "plan"
+      ? spawnClaude({ ...card, permission_mode: "plan" }, `Plan how to do this task. Do not change anything.\n\n${card.prompt}`, this.bin)
+      : spawnClaude(card, card.plan_text.trim() ? `${card.prompt}\n\nApproved plan:\n${card.plan_text}` : card.prompt, this.bin);
     const entry = { spawned, stopped: false };
     this.active.set(runId, entry);
 
     let buf = "";
     let cost = 0;
+    let result = "";
     const append = (text: string) => {
       this.db.prepare("UPDATE runs SET log = log || ? WHERE id = ?").run(text, runId);
       this.bus.emit(`run:${runId}`, { type: "log", text });
@@ -43,7 +51,7 @@ export class Runner {
       let i: number;
       while ((i = buf.indexOf("\n")) >= 0) {
         const line = buf.slice(0, i); buf = buf.slice(i + 1);
-        try { const j = JSON.parse(line); if (typeof j.total_cost_usd === "number") cost = j.total_cost_usd; } catch { /* non-JSON line */ }
+        try { const j = JSON.parse(line); if (typeof j.total_cost_usd === "number") cost = j.total_cost_usd; if (j.type === "result" && typeof j.result === "string") result = j.result; } catch { /* non-JSON line */ }
       }
     });
     spawned.child.stderr?.on("data", (d: Buffer) => append(d.toString()));
@@ -52,7 +60,11 @@ export class Runner {
       const status = entry.stopped ? "stopped" : timedOut ? "timeout" : code === 0 ? "done" : "failed";
       this.db.prepare("UPDATE runs SET status = ?, exit_code = ?, cost_usd = ?, ended_at = datetime('now') WHERE id = ?")
         .run(status, code, cost, runId);
-      this.db.prepare('UPDATE cards SET "column" = ? WHERE id = ?').run(status === "done" ? "Wait-For-Approve" : "Failed", cardId);
+      if (kind === "plan" && status === "done") {
+        this.db.prepare('UPDATE cards SET "column" = \'Reviewing\', plan_text = ? WHERE id = ?').run(result, cardId);
+      } else {
+        this.db.prepare('UPDATE cards SET "column" = ? WHERE id = ?').run(status === "done" ? "Wait-For-Approve" : "Failed", cardId);
+      }
       this.active.delete(runId);
       this.bus.emit(`run:${runId}`, { type: "end", status });
     });

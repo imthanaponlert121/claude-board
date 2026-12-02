@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { createApp } from "../server/app.js";
 import { openDb } from "../server/db.js";
 import { Runner } from "../server/runner.js";
@@ -73,5 +75,47 @@ describe("S4 run, stop, live log", () => {
     expect(text).toContain("event: end");
     expect(text).toContain("done");
     expect((await app.request("/api/runs/999/stream")).status).toBe(404);
+  });
+});
+
+describe("S4/S5 plan, review, work flow", () => {
+  const post = (app: any, path: string, body?: unknown) => app.request(path, req("POST", body));
+  const settle = async (db: any) => until(() => (db.prepare("SELECT count(*) n FROM runs WHERE status='running'").get() as any).n === 0);
+  const col = (db: any, id: number) => (db.prepare('SELECT "column" c FROM cards WHERE id=?').get(id) as any).c;
+
+  it("S4 plan run goes Planning -> Reviewing with plan text, uncounted; approved plan feeds Working run", async () => {
+    const { db, app, mk } = setup();
+    const id = await mk();
+    await post(app, `/api/cards/${id}/move`, { column: "Send-To-Claude" });
+    const r = await post(app, `/api/cards/${id}/run`);
+    expect(r.status).toBe(201);
+    expect(col(db, id)).toBe("Planning");
+    await settle(db);
+    expect(db.prepare("SELECT column c, plan_text p, runs_used u FROM cards WHERE id=?".replace("column", '"column"')).get(id)).toEqual({ c: "Reviewing", p: "PLAN: step 1", u: 0 });
+    expect(db.prepare("SELECT kind FROM runs").get()).toEqual({ kind: "plan" });
+
+    const file = join(tmpdir(), `argv-${Date.now()}.json`);
+    process.env.FAKE_ARGV_FILE = file;
+    try {
+      expect((await post(app, `/api/cards/${id}/approve`, { plan_text: "EDITED PLAN" })).status).toBe(201);
+      await settle(db);
+    } finally { delete process.env.FAKE_ARGV_FILE; }
+    expect(JSON.parse(readFileSync(file, "utf8")).argv[1]).toContain("Approved plan:\nEDITED PLAN");
+    expect(col(db, id)).toBe("Wait-For-Approve");
+    expect((await post(app, `/api/cards/${id}/approve`)).status).toBe(409); // no longer in Reviewing
+  });
+
+  it("S5 per-card run cap blocks extra Working run until granted; max 2", async () => {
+    const { db, app, mk } = setup();
+    const id = await mk();
+    expect((await post(app, `/api/cards/${id}/run`)).status).toBe(201);
+    await settle(db);
+    expect((await post(app, `/api/cards/${id}/run`)).status).toBe(429);
+    expect((await post(app, `/api/cards/${id}/grant`)).status).toBe(200);
+    expect((await post(app, `/api/cards/${id}/run`)).status).toBe(201);
+    await settle(db);
+    expect((await post(app, `/api/cards/${id}/run`)).status).toBe(429);
+    expect((await post(app, `/api/cards/${id}/grant`)).status).toBe(409);
+    expect((await post(app, "/api/cards/99/grant")).status).toBe(404);
   });
 });

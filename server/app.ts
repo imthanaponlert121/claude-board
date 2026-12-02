@@ -19,7 +19,7 @@ export function createApp(db?: Db, runner = db ? new Runner(db, process.env.CLAU
 
   app.get("/api/columns", (c) => c.json(COLUMNS));
 
-  const SEL = `SELECT id, title, prompt, "column", position, ${SETTING_KEYS.join(", ")} FROM cards`;
+  const SEL = `SELECT id, title, prompt, "column", position, plan_text, run_cap, runs_used, ${SETTING_KEYS.join(", ")} FROM cards`;
 
   app.get("/api/cards", (c) => c.json(db.prepare(`${SEL} ORDER BY position, id`).all()));
 
@@ -76,6 +76,26 @@ export function createApp(db?: Db, runner = db ? new Runner(db, process.env.CLAU
   app.post("/api/cards/:id/run", (c) => {
     const r = runner!.start(Number(c.req.param("id")));
     return "error" in r ? c.json({ error: r.error }, r.status) : c.json({ run: r.run }, 201);
+  });
+
+  // Reviewing -> Working: optional edited plan is saved and used in the Working run.
+  app.post("/api/cards/:id/approve", async (c) => {
+    const id = Number(c.req.param("id"));
+    const body = await c.req.json().catch(() => ({}));
+    const card = db.prepare('SELECT "column" col FROM cards WHERE id = ?').get(id) as { col: string } | undefined;
+    if (!card) return c.json({ error: "not found" }, 404);
+    if (card.col !== "Reviewing") return c.json({ error: "card is not in Reviewing" }, 409);
+    if (body.plan_text !== undefined && typeof body.plan_text !== "string") return c.json({ error: "plan_text must be a string" }, 400);
+    if (typeof body.plan_text === "string") db.prepare("UPDATE cards SET plan_text = ? WHERE id = ?").run(body.plan_text, id);
+    const r = runner!.start(id);
+    return "error" in r ? c.json({ error: r.error }, r.status) : c.json({ run: r.run }, 201);
+  });
+
+  // User allows one more Working run (max 2 per card).
+  app.post("/api/cards/:id/grant", (c) => {
+    const info = db.prepare("UPDATE cards SET run_cap = run_cap + 1 WHERE id = ? AND run_cap < 2").run(c.req.param("id"));
+    if (info.changes === 0) return c.json({ error: db.prepare("SELECT 1 FROM cards WHERE id = ?").get(c.req.param("id")) ? "max 2 runs per card" : "not found" }, db.prepare("SELECT 1 FROM cards WHERE id = ?").get(c.req.param("id")) ? 409 : 404);
+    return c.json(db.prepare(`${SEL} WHERE id = ?`).get(c.req.param("id")));
   });
 
   app.post("/api/cards/:id/stop", (c) =>
