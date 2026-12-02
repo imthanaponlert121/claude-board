@@ -105,17 +105,34 @@ describe("S4/S5 plan, review, work flow", () => {
     expect((await post(app, `/api/cards/${id}/approve`)).status).toBe(409); // no longer in Reviewing
   });
 
-  it("S5 per-card run cap blocks extra Working run until granted; max 2", async () => {
+  it("S5 per-card run cap (2) blocks a third Working run", async () => {
     const { db, app, mk } = setup();
     const id = await mk();
-    expect((await post(app, `/api/cards/${id}/run`)).status).toBe(201);
-    await settle(db);
-    expect((await post(app, `/api/cards/${id}/run`)).status).toBe(429);
-    expect((await post(app, `/api/cards/${id}/grant`)).status).toBe(200);
-    expect((await post(app, `/api/cards/${id}/run`)).status).toBe(201);
-    await settle(db);
+    for (let i = 0; i < 2; i++) { expect((await post(app, `/api/cards/${id}/run`)).status).toBe(201); await settle(db); }
     expect((await post(app, `/api/cards/${id}/run`)).status).toBe(429);
     expect((await post(app, `/api/cards/${id}/grant`)).status).toBe(409);
     expect((await post(app, "/api/cards/99/grant")).status).toBe(404);
+  });
+
+  it("S7 approve-result, reject and request-changes at Wait-For-Approve", async () => {
+    const { db, app, mk } = setup();
+    const id = await mk();
+    expect((await post(app, `/api/cards/${id}/approve-result`)).status).toBe(409); // not there yet
+    await post(app, `/api/cards/${id}/run`); await settle(db);
+    expect(col(db, id)).toBe("Wait-For-Approve");
+    expect((await post(app, `/api/cards/${id}/request-changes`, {})).status).toBe(400);
+    const file = join(tmpdir(), `argv-rc-${Date.now()}.json`);
+    process.env.FAKE_ARGV_FILE = file;
+    try {
+      expect((await post(app, `/api/cards/${id}/request-changes`, { note: "make it blue" })).status).toBe(201);
+      await settle(db);
+    } finally { delete process.env.FAKE_ARGV_FILE; }
+    expect(JSON.parse(readFileSync(file, "utf8")).argv[1]).toContain("Changes requested after review:\nmake it blue");
+    expect((await post(app, `/api/cards/${id}/request-changes`, { note: "again" })).status).toBe(429); // 2 runs used
+    expect((await post(app, `/api/cards/${id}/approve-result`)).status).toBe(200);
+    expect(col(db, id)).toBe("Done");
+    const other = await mk(); await post(app, `/api/cards/${other}/run`); await settle(db);
+    expect((await post(app, `/api/cards/${other}/reject`)).status).toBe(200);
+    expect(col(db, other)).toBe("Todolist");
   });
 });

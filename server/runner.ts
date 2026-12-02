@@ -16,7 +16,7 @@ export class Runner {
   constructor(private db: Db, private bin?: string) { this.bus.setMaxListeners(0); }
 
   /** Run on a card. A card in Send-To-Claude gets a cheap plan-mode call (not counted); anything else is a counted Working run. */
-  start(cardId: number): RunResult {
+  start(cardId: number, extra = ""): RunResult {
     const card = this.db.prepare(`SELECT id, prompt, "column", plan_text, run_cap, runs_used, ${SETTING_KEYS.join(", ")} FROM cards WHERE id = ?`).get(cardId) as
       (CardSettings & { id: number; prompt: string; column: string; plan_text: string; run_cap: number; runs_used: number }) | undefined;
     if (!card) return { error: "not found", status: 404 };
@@ -26,14 +26,15 @@ export class Runner {
     if (this.active.size >= MAX_CONCURRENT_RUNS) return { error: "global run cap reached", status: 429 };
 
     const kind = card.column === "Send-To-Claude" ? "plan" : "work";
-    if (kind === "work" && card.runs_used >= card.run_cap) return { error: "run cap reached; grant another run", status: 429 };
+    if (kind === "work" && card.runs_used >= card.run_cap) return { error: "run limit reached for this card (max 2)", status: 429 };
 
     const runId = Number(this.db.prepare("INSERT INTO runs (card_id, kind) VALUES (?, ?)").run(cardId, kind).lastInsertRowid);
     this.db.prepare('UPDATE cards SET "column" = ?, runs_used = runs_used + ? WHERE id = ?')
       .run(kind === "plan" ? "Planning" : "Working", kind === "plan" ? 0 : 1, cardId);
     const spawned = kind === "plan"
       ? spawnClaude({ ...card, permission_mode: "plan" }, `Plan how to do this task. Do not change anything.\n\n${card.prompt}`, this.bin)
-      : spawnClaude(card, card.plan_text.trim() ? `${card.prompt}\n\nApproved plan:\n${card.plan_text}` : card.prompt, this.bin);
+      : spawnClaude(card, [card.prompt, card.plan_text.trim() && `Approved plan:\n${card.plan_text}`, extra.trim() && `Changes requested after review:\n${extra}`]
+          .filter(Boolean).join("\n\n"), this.bin);
     const entry = { spawned, stopped: false };
     this.active.set(runId, entry);
 

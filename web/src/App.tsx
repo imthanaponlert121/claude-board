@@ -99,6 +99,21 @@ function RunPanel({ card, onChange }: { card: Card; onChange: () => void }) {
     onChange();
     watch(j.run);
   }
+  async function decide(path: "approve-result" | "reject") {
+    const r = await post(`/api/cards/${card.id}/${path}`);
+    if (!r.ok) setErr((await r.json()).error);
+    onChange();
+  }
+  async function requestChanges() {
+    const note = window.prompt("What should change?");
+    if (!note?.trim()) return;
+    setErr("");
+    const r = await post(`/api/cards/${card.id}/request-changes`, { note });
+    const j = await r.json();
+    if (!r.ok) { setErr(j.error); return; }
+    onChange();
+    watch(j.run);
+  }
   async function stop() {
     const r = await post(`/api/cards/${card.id}/stop`);
     if (!r.ok) setErr((await r.json()).error);
@@ -149,20 +164,19 @@ function RunPanel({ card, onChange }: { card: Card; onChange: () => void }) {
             {MODELS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         </label>
-        <fieldset style={{ margin: "6px 0", padding: "4px 8px" }}>
-          <legend>One run = Run pressed until Wait-For-Approve or a problem</legend>
-          {num("max_budget_usd", "Max cost $")}{mins()}
-          <label>Max runs{" "}
-            <select value={card.run_cap} onChange={(e) => void save({ run_cap: Number(e.target.value) })}>
-              <option value={1}>1</option><option value={2}>2</option>
-            </select>
-          </label>{" "}<small>used {card.runs_used}/{card.run_cap}</small>
-          <details><summary>Advanced</summary>{num("max_turns", "Max turns")}</details>
-        </fieldset>
+        <details style={{ margin: "6px 0" }}>
+          <summary>Safety limits (defaults are fine)</summary>
+          {num("max_budget_usd", "Cost cap $")}{mins()}{num("max_turns", "Max turns")}
+        </details>
       </div>
       <div style={{ margin: "6px 0" }}>
         <button onClick={() => void run()} disabled={status === "running"}>Run</button>{" "}
         <button onClick={() => void stop()} disabled={status !== "running"}>Stop</button>
+        {card.column === "Wait-For-Approve" && <>
+          {" "}<button onClick={() => void decide("approve-result")}>Approve</button>{" "}
+          <button onClick={() => void requestChanges()}>Request changes</button>{" "}
+          <button onClick={() => void decide("reject")}>Reject</button>
+        </>}
         {err && <span style={{ color: "#b00", marginLeft: 8 }}>{err}</span>}
       </div>
       {card.column === "Reviewing" && (

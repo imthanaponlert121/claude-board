@@ -45,7 +45,7 @@ export function createApp(db?: Db, runner = db ? new Runner(db, process.env.CLAU
     const title = typeof body.title === "string" ? body.title.trim() : "";
     if (!title) return c.json({ error: "title required" }, 400);
     const prompt = typeof body.prompt === "string" ? body.prompt : "";
-    const info = db.prepare("INSERT INTO cards (title, prompt) VALUES (?, ?)").run(title, prompt);
+    const info = db.prepare("INSERT INTO cards (title, prompt, run_cap) VALUES (?, ?, 2)").run(title, prompt);
     const card = db.prepare(`${SEL} WHERE id = ?`).get(info.lastInsertRowid);
     return c.json(card, 201);
   });
@@ -105,6 +105,27 @@ export function createApp(db?: Db, runner = db ? new Runner(db, process.env.CLAU
     if (body.plan_text !== undefined && typeof body.plan_text !== "string") return c.json({ error: "plan_text must be a string" }, 400);
     if (typeof body.plan_text === "string") db.prepare("UPDATE cards SET plan_text = ? WHERE id = ?").run(body.plan_text, id);
     const r = runner!.start(id);
+    return "error" in r ? c.json({ error: r.error }, r.status) : c.json({ run: r.run }, 201);
+  });
+
+  // Wait-For-Approve decisions. Request-changes starts another (counted) Working run.
+  const inReview = (id: number) => (db.prepare('SELECT "column" col FROM cards WHERE id = ?').get(id) as { col: string } | undefined);
+  const decide = (to: string) => (c: any) => {
+    const id = Number(c.req.param("id")); const card = inReview(id);
+    if (!card) return c.json({ error: "not found" }, 404);
+    if (card.col !== "Wait-For-Approve") return c.json({ error: "card is not in Wait-For-Approve" }, 409);
+    db.prepare('UPDATE cards SET "column" = ? WHERE id = ?').run(to, id);
+    return c.json({ ok: true });
+  };
+  app.post("/api/cards/:id/approve-result", decide("Done"));
+  app.post("/api/cards/:id/reject", decide("Todolist"));
+  app.post("/api/cards/:id/request-changes", async (c) => {
+    const id = Number(c.req.param("id")); const card = inReview(id);
+    const body = await c.req.json().catch(() => ({}));
+    if (!card) return c.json({ error: "not found" }, 404);
+    if (card.col !== "Wait-For-Approve") return c.json({ error: "card is not in Wait-For-Approve" }, 409);
+    if (typeof body.note !== "string" || !body.note.trim()) return c.json({ error: "note required" }, 400);
+    const r = runner!.start(id, body.note);
     return "error" in r ? c.json({ error: r.error }, r.status) : c.json({ run: r.run }, 201);
   });
 

@@ -22,7 +22,7 @@ function Event({ e }: { e: LogEvent }) {
     case "raw": return <div style={{ ...box, color: "#a60", fontFamily: "monospace" }}>{e.text}</div>;
     case "result": return (
       <div style={{ ...box, border: `2px solid ${e.ok ? "#2e7d32" : "#c62828"}` }}>
-        <b>{e.ok ? "Finished" : "Ended with a problem"}</b> · {e.turns} turns · ${e.cost.toFixed(2)} · {e.seconds}s
+        <b>{e.ok ? "Finished" : "Ended with a problem"}</b> · {e.turns} turns · {e.seconds}s
         <div style={{ whiteSpace: "pre-wrap", margin: "4px 0" }}>{e.text}</div>
         {e.denials.length > 0 && (
           <div style={{ color: "#900" }}>
@@ -35,15 +35,33 @@ function Event({ e }: { e: LogEvent }) {
   }
 }
 
-/** Readable run output: messages, file changes and a final summary, with a toggle for the raw log. */
+const TABS = ["Timeline", "Changes", "Commands", "Result", "Raw"] as const;
+type Tab = (typeof TABS)[number];
+const show: Record<Exclude<Tab, "Raw">, (e: LogEvent) => boolean> = {
+  Timeline: () => true,
+  Changes: (e) => e.kind === "edit" || e.kind === "write",
+  Commands: (e) => e.kind === "tool" || e.kind === "tool_result",
+  Result: (e) => e.kind === "result",
+};
+
+/** Readable run output in tabs: timeline, file changes, commands, final result, and the raw log. */
 export function LogView({ log, pre }: { log: string; pre: React.RefObject<HTMLDivElement> }) {
-  const [raw, setRaw] = useState(false);
+  const [tab, setTab] = useState<Tab>("Timeline");
   const events = useMemo(() => parseLog(log), [log]);
+  const count = (t: Tab) => (t === "Raw" ? 0 : events.filter(show[t]).length);
+  const shown = tab === "Raw" ? [] : events.filter(show[tab]);
   return (
     <div>
-      <label><input type="checkbox" checked={raw} onChange={(e) => setRaw(e.target.checked)} /> Raw log</label>
-      <div ref={pre} style={{ border: "1px solid #ccc", height: 300, overflow: "auto", background: raw ? "#111" : "#fff", color: raw ? "#ddd" : "inherit" }}>
-        {raw ? <pre style={{ whiteSpace: "pre-wrap", margin: 0, padding: 8 }}>{log}</pre> : events.map((e, i) => <Event key={i} e={e} />)}
+      <div>
+        {TABS.map((t) => (
+          <button key={t} onClick={() => setTab(t)} style={{ fontWeight: t === tab ? "bold" : "normal", marginRight: 4 }}>
+            {t}{t !== "Raw" && t !== "Timeline" && count(t) > 0 ? ` (${count(t)})` : ""}
+          </button>
+        ))}
+      </div>
+      <div ref={pre} style={{ border: "1px solid #ccc", height: 300, overflow: "auto", background: tab === "Raw" ? "#111" : "#fff", color: tab === "Raw" ? "#ddd" : "inherit" }}>
+        {tab === "Raw" ? <pre style={{ whiteSpace: "pre-wrap", margin: 0, padding: 8 }}>{log}</pre>
+          : shown.length ? shown.map((e, i) => <Event key={i} e={e} />) : <div style={{ ...box, color: "#888" }}>Nothing here yet.</div>}
       </div>
     </div>
   );
