@@ -10,7 +10,7 @@ import type { CardSettings } from "../server/settings.js";
 const FAKE = join(__dirname, "fake-claude.mjs");
 const base: CardSettings = {
   directory: "", model: "", max_budget_usd: 1, max_turns: 20, timeout_sec: 30,
-  permission_mode: "default", allowed_tools: "", disallowed_tools: "", mcp_config: "", extra_args: "",
+  work_mode: "manual", allowed_tools: "", disallowed_tools: "", mcp_config: "", extra_args: "",
 };
 const req = (method: string, body: unknown) => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
@@ -33,7 +33,7 @@ describe("S3 per-card settings", () => {
     expect(card.max_turns).toBe(20);
     const ok = await app.request(`/api/cards/${card.id}/settings`, req("PATCH", { max_turns: 5, model: "sonnet" }));
     expect(await ok.json()).toMatchObject({ max_turns: 5, model: "sonnet" });
-    for (const bad of [{ max_turns: 0 }, { max_budget_usd: 9999 }, { permission_mode: "yolo" }, { timeout_sec: 1.5 }]) {
+    for (const bad of [{ max_turns: 0 }, { max_budget_usd: 9999 }, { work_mode: "yolo" }, { token_limit: 5 }, { timeout_sec: 1.5 }]) {
       expect((await app.request(`/api/cards/${card.id}/settings`, req("PATCH", bad))).status).toBe(400);
     }
     expect((await app.request("/api/cards/999/settings", req("PATCH", { model: "x" }))).status).toBe(404);

@@ -6,7 +6,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { getJson, post, result, type Template } from "@/lib/api";
+import { getJson, patchJson, post, result, type Template } from "@/lib/api";
+import { ConnectorPicker, WorkModeSelect } from "./CardOptions";
+
+/** Work mode each template sets on the server (shown as the select's default). */
+const TEMPLATE_MODE: Record<string, string> = { easy: "plan", medium: "auto", hard: "auto" };
 
 /** Adds a card straight into a column; each template says what it is for and what it is allowed to do. */
 export function NewCardDialog({ column, onClose, onCreated }: { column: string | null; onClose: () => void; onCreated: () => void }) {
@@ -15,9 +19,11 @@ export function NewCardDialog({ column, onClose, onCreated }: { column: string |
   const [title, setTitle] = useState("");
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
+  const [mode, setMode] = useState("");
+  const [connectors, setConnectors] = useState<string[]>([]);
 
   useEffect(() => { void getJson<Template[]>("/api/templates").then(setTemplates); }, []);
-  useEffect(() => { if (column) { setTitle(""); setPrompt(""); setTemplate(""); } }, [column]);
+  useEffect(() => { if (column) { setTitle(""); setPrompt(""); setTemplate(""); setMode(""); setConnectors([]); } }, [column]);
 
   async function create() {
     if (!column || !title.trim()) return;
@@ -25,6 +31,14 @@ export function NewCardDialog({ column, onClose, onCreated }: { column: string |
     if ("Notification" in window && Notification.permission === "default") void Notification.requestPermission();
     const made = await result(await post("/api/cards", { title, prompt, ...(template ? { template } : {}) }));
     if (!made.ok) { setBusy(false); toast.error(made.error); return; }
+    // Work mode defaults come from the template; only send what the user changed.
+    const extra: Record<string, unknown> = {};
+    if (mode) extra.work_mode = mode;
+    if (connectors.length) extra.connectors = connectors;
+    if (Object.keys(extra).length) {
+      const set = await result(await patchJson(`/api/cards/${made.data.id}`, extra));
+      if (!set.ok) toast.error(set.error);
+    }
     if (column !== "Todolist") {
       const moved = await result(await post(`/api/cards/${made.data.id}/move`, { column }));
       if (!moved.ok) toast.error(moved.error);
@@ -62,6 +76,9 @@ export function NewCardDialog({ column, onClose, onCreated }: { column: string |
             <Label htmlFor="new-prompt">Prompt (optional)</Label>
             <Textarea id="new-prompt" rows={4} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Details, files to look at, what done looks like" />
           </div>
+          <WorkModeSelect value={mode || TEMPLATE_MODE[template] || "manual"} onChange={setMode} />
+          {column === "Send-To-Claude" && <p className="text-xs text-muted-foreground">Cards in Send-To-Claude start their plan run by themselves after the auto-run delay (Settings). You still approve the plan and the result.</p>}
+          <ConnectorPicker value={connectors} onChange={setConnectors} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={!title.trim() || busy}>Add card</Button>

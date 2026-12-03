@@ -1,4 +1,4 @@
-export const PERMISSION_MODES = ["default", "acceptEdits", "plan", "bypassPermissions"] as const;
+export const WORK_MODES = ["plan", "manual", "auto"] as const;
 
 export type CardSettings = {
   directory: string;
@@ -6,7 +6,7 @@ export type CardSettings = {
   max_budget_usd: number;
   max_turns: number;
   timeout_sec: number;
-  permission_mode: string;
+  work_mode: string;
   allowed_tools: string;
   disallowed_tools: string;
   mcp_config: string;
@@ -15,7 +15,7 @@ export type CardSettings = {
 
 export const SETTING_KEYS: (keyof CardSettings)[] = [
   "directory", "model", "max_budget_usd", "max_turns", "timeout_sec",
-  "permission_mode", "allowed_tools", "disallowed_tools", "mcp_config", "extra_args",
+  "work_mode", "allowed_tools", "disallowed_tools", "mcp_config", "extra_args",
 ];
 
 const HARD_MAX = { budget: 50, turns: 200, timeout: 4 * 3600 };
@@ -33,7 +33,7 @@ export function validateSettings(p: Record<string, unknown>): { error: string } 
       patch[k] = v;
     } else {
       if (typeof v !== "string") return { error: `${k} must be a string` };
-      if (k === "permission_mode" && !(PERMISSION_MODES as readonly string[]).includes(v)) return { error: "invalid permission_mode" };
+      if (k === "work_mode" && !(WORK_MODES as readonly string[]).includes(v)) return { error: "work_mode must be plan, manual or auto" };
       patch[k] = v.trim();
     }
   }

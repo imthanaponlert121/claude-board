@@ -71,6 +71,19 @@
   --ring: oklch(0.556 0 0);
 }
 
+/* Working cards pulse; everything animated stops for people who ask for less motion. */
+@keyframes working-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--ring) 60%, transparent); }
+  50% { box-shadow: 0 0 0 4px color-mix(in oklab, var(--ring) 0%, transparent); }
+}
+.working-card { border-color: var(--ring); animation: working-pulse 1.8s ease-in-out infinite; }
+@keyframes needs-input-blink { 50% { opacity: 0.55; } }
+.needs-input-badge { animation: needs-input-blink 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .working-card, .needs-input-badge { animation: none; }
+  .working-card { box-shadow: 0 0 0 2px var(--ring); }
+}
+
 @layer base {
   * { @apply border-border outline-ring/50; }
   body { @apply bg-background text-foreground; }

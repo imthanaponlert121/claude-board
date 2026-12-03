@@ -55,6 +55,7 @@ npm run build
 | [docs/guides/DATABASE.md](docs/guides/DATABASE.md) | Changing the schema or a migration |
 | [docs/guides/TESTING.md](docs/guides/TESTING.md) | Writing tests or using the fake `claude` |
 | [docs/guides/DEPLOYMENT.md](docs/guides/DEPLOYMENT.md) | Building the image or deploying to the server |
+| [CONTRIBUTING.md](CONTRIBUTING.md) / [SECURITY.md](SECURITY.md) | Contribution rules / security stance (repo root, with README, LICENSE, .env.example) |
 
 ## Troubleshooting
 | Issue | Fix |

@@ -21,6 +21,9 @@ describe("S11 notifications and run history", () => {
     const { db, app, sent } = setup();
     const c = await (await app.request("/api/cards", post({ title: "Report", prompt: "go" }))).json();
     await app.request(`/api/cards/${c.id}/run`, post());
+    await until(() => (db.prepare('SELECT "column" c FROM cards').get() as any).c === "Reviewing");
+    expect(sent).toEqual([]); // a finished plan does not notify
+    await app.request(`/api/cards/${c.id}/approve`, post());
     await until(() => sent.length > 0);
     expect(sent).toEqual([["Ready for approval", "Report (done)"]]);
     expect(db.prepare('SELECT "column" c FROM cards').get()).toEqual({ c: "Wait-For-Approve" });
@@ -51,7 +54,7 @@ describe("S11 notifications and run history", () => {
     const { run } = await (await app.request(`/api/cards/${c.id}/run`, post())).json();
     await sleep(500);
     const list = await (await app.request(`/api/cards/${c.id}/runs`)).json();
-    expect(list[0]).toMatchObject({ id: run, kind: "work", status: "done" });
+    expect(list[0]).toMatchObject({ id: run, kind: "plan", status: "done", input_tokens: 1500, output_tokens: 500, cache_tokens: 150, tokens: 2000, turns: 2 });
     const full = await (await app.request(`/api/runs/${run}`)).json();
     expect(full.log.length).toBeGreaterThan(0);
     expect((await app.request("/api/runs/999")).status).toBe(404);

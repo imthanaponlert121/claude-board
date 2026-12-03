@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { FolderOpen, Play, Square, Trash2, Check, X, MessageSquare } from "lucide-react";
+import { FolderOpen, Play, Square, Trash2, Check, X, MessageSquare, Copy, Terminal, Send } from "lucide-react";
+import { LiveProgress, liveOf } from "./Progress";
+import { ConnectorPicker, WorkModeSelect } from "./CardOptions";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,7 +17,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { LogView } from "@/LogView";
 import { FolderPicker } from "./FolderPicker";
 import { History } from "./History";
-import { MODELS, del, patchJson, post, result, type Card } from "@/lib/api";
+import { MODELS, del, fmtTokens, patchJson, post, result, resumeCommand, type Card } from "@/lib/api";
+
+/** Date-time in the user's zone for <input type="datetime-local">. */
+const toLocalInput = (iso: string) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+};
 
 const field = "grid gap-1.5";
 
@@ -36,6 +45,7 @@ function Body({ card, onClose, onChange }: { card: Card; onClose: () => void; on
   const [picking, setPicking] = useState(false);
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState("");
+  const [answer, setAnswer] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const es = useRef<EventSource | null>(null);
   const changed = useRef(onChange);
@@ -85,17 +95,25 @@ function Body({ card, onClose, onChange }: { card: Card; onClose: () => void; on
     if (await call(post(`/api/cards/${card.id}/${path}`))) { toast.success(path === "reject" ? "Moved back to Todolist" : "Approved"); onChange(); }
   }
   async function save(patch: Partial<Card>) {
-    const { title, prompt, ...settings } = patch;
-    if (title !== undefined || prompt !== undefined) await call(patchJson(`/api/cards/${card.id}`, { title, prompt }));
-    if (Object.keys(settings).length) await call(patchJson(`/api/cards/${card.id}/settings`, settings));
+    await call(patchJson(`/api/cards/${card.id}`, patch));
     onChange();
+  }
+  async function reply() {
+    const text = answer.trim();
+    if (!text) return;
+    setAnswer("");
+    await startRun(post(`/api/cards/${card.id}/reply`, { text }));
+  }
+  async function copyResume() {
+    try { await navigator.clipboard.writeText(resumeCommand(card)); toast.success("Command copied. Paste it in a terminal."); }
+    catch { toast.error("Could not copy; select the command and copy it by hand."); }
   }
   async function schedule(patch: { schedule_time?: string; schedule_every_days?: number; schedule_date?: string; auto_run?: boolean }) {
     await call(patchJson(`/api/cards/${card.id}/schedule`, patch));
     onChange();
   }
 
-  const num = (k: "max_budget_usd" | "max_turns", label: string) => (
+  const num = (k: "token_limit" | "max_turns", label: string) => (
     <div className={field}>
       <Label>{label}</Label>
       <Input type="number" step="any" defaultValue={card[k]} key={`${k}-${card[k]}`}
@@ -114,7 +132,7 @@ function Body({ card, onClose, onChange }: { card: Card; onClose: () => void; on
           <Badge variant="outline">{card.column}</Badge>
           {status && <Badge variant={running ? "default" : "secondary"}>{status}</Badge>}
         </DialogTitle>
-        <DialogDescription>Runs used {card.runs_used} / {card.run_cap}</DialogDescription>
+        <DialogDescription>Runs used {card.runs_used} / {card.run_cap} · token limit {fmtTokens(card.token_limit)}{card.run_tokens ? ` · last run used ${fmtTokens(card.run_tokens)}` : ""}</DialogDescription>
       </DialogHeader>
 
       <Tabs defaultValue="run">
@@ -126,13 +144,23 @@ function Body({ card, onClose, onChange }: { card: Card; onClose: () => void; on
         </TabsList>
 
         <TabsContent value="run" className="space-y-3">
+          {card.column === "Reviewing" && (
+            <div className="grid gap-2 rounded-md border border-primary/40 bg-primary/5 p-3">
+              <Button className="justify-self-start"
+                onClick={() => void startRun(post(`/api/cards/${card.id}/approve`, { plan_text: (document.getElementById(`plan-${card.id}`) as HTMLTextAreaElement).value }))}>
+                <Check /> Approve plan &amp; start Working
+              </Button>
+              <Label>Plan from Claude (edit before approving)</Label>
+              <Textarea rows={8} id={`plan-${card.id}`} defaultValue={card.plan_text} key={`plan-${card.plan_text}`} />
+            </div>
+          )}
           <div className={field}>
             <Label>Prompt</Label>
             <Textarea rows={4} placeholder="Prompt for claude -p" defaultValue={card.prompt} key={`p-${card.prompt}`}
               onBlur={(e) => { if (e.target.value !== card.prompt) void save({ prompt: e.target.value }); }} />
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => void startRun(post(`/api/cards/${card.id}/run`))} disabled={running}><Play /> Run</Button>
+            <Button onClick={() => void startRun(post(`/api/cards/${card.id}/run`))} disabled={running || card.needs_input}><Play /> {card.column === "Reviewing" ? "Plan again" : "Run (plan first)"}</Button>
             <Button variant="outline" disabled={!running} onClick={() => void call(post(`/api/cards/${card.id}/stop`))}><Square /> Stop</Button>
             {card.column === "Wait-For-Approve" && <>
               <Button variant="secondary" onClick={() => void decide("approve-result")}><Check /> Approve</Button>
@@ -141,14 +169,23 @@ function Body({ card, onClose, onChange }: { card: Card; onClose: () => void; on
             </>}
             <Button variant="ghost" className="ml-auto text-destructive hover:text-destructive" disabled={running} onClick={() => setConfirmDelete(true)}><Trash2 /> Delete</Button>
           </div>
-          {card.column === "Reviewing" && (
-            <div className={field}>
-              <Label>Plan from Claude (edit before approving)</Label>
-              <Textarea rows={8} id={`plan-${card.id}`} defaultValue={card.plan_text} key={`plan-${card.plan_text}`} />
-              <Button className="justify-self-start"
-                onClick={() => void startRun(post(`/api/cards/${card.id}/approve`, { plan_text: (document.getElementById(`plan-${card.id}`) as HTMLTextAreaElement).value }))}>
-                Approve plan &amp; start Working
-              </Button>
+          <div className="grid gap-1.5 rounded-md border p-3">
+            <Label className="flex items-center gap-1.5"><Terminal className="size-3.5" /> Continue in Claude Code</Label>
+            {card.session_id ? <>
+              <div className="flex items-center gap-2">
+                <code className="min-w-0 flex-1 select-all overflow-x-auto whitespace-nowrap rounded bg-muted px-2 py-1.5 text-xs">{resumeCommand(card)}</code>
+                <Button size="sm" variant="outline" onClick={() => void copyResume()}><Copy /> Copy command</Button>
+              </div>
+              <p className="text-xs text-muted-foreground">Paste it in a terminal to pick up this card&apos;s latest session where it stopped. Stop the card here first so two sessions do not edit at once.</p>
+            </> : <p className="text-xs text-muted-foreground">Available after the first run starts (the session id is saved then).</p>}
+          </div>
+          {card.run_status === "running" && <div className="rounded-md border p-3"><LiveProgress run={liveOf(card)} /></div>}
+          {card.needs_input && (
+            <div className="grid gap-2 rounded-md border border-destructive/50 bg-destructive/5 p-3">
+              <Label>Claude needs your input</Label>
+              <p className="whitespace-pre-wrap text-sm">{card.needs_input_text}</p>
+              <Textarea rows={3} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="Your answer. It resumes the same session." />
+              <Button className="justify-self-start" disabled={!answer.trim() || running} onClick={() => void reply()}><Send /> Send reply</Button>
             </div>
           )}
           <LogView log={log} pre={pre} />
@@ -173,10 +210,21 @@ function Body({ card, onClose, onChange }: { card: Card; onClose: () => void; on
               </SelectContent>
             </Select>
           </div>
+          <WorkModeSelect value={card.work_mode} onChange={(v) => void save({ work_mode: v })} />
+          <ConnectorPicker value={card.connectors} onChange={(v) => void save({ connectors: v })} />
+          <div className={field}>
+            <Label>Auto-run at</Label>
+            <div className="flex gap-2">
+              <Input type="datetime-local" className="w-64" value={toLocalInput(card.auto_run_at)}
+                onChange={(e) => void save({ auto_run_at: e.target.value ? new Date(e.target.value).toISOString() : "" })} />
+              {card.auto_run_at && <Button variant="outline" onClick={() => void save({ auto_run_at: "" })}>Clear</Button>}
+            </div>
+            <p className="text-xs text-muted-foreground">Only used while the card is in Send-To-Claude. Starts the plan run at this time; you still approve the plan. Set when the card enters Send-To-Claude (default delay is in Settings).</p>
+          </div>
           <Collapsible>
             <CollapsibleTrigger asChild><Button variant="link" className="px-0">Safety limits (defaults are fine)</Button></CollapsibleTrigger>
             <CollapsibleContent className="grid grid-cols-3 gap-3 pt-2">
-              {num("max_budget_usd", "Cost cap $")}
+              {num("token_limit", "Token limit")}
               <div className={field}>
                 <Label>Max time (min)</Label>
                 <Input type="number" defaultValue={Math.round(card.timeout_sec / 60)} key={`t-${card.timeout_sec}`}

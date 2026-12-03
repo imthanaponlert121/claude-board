@@ -14,7 +14,7 @@ describe("S9 templates", () => {
   it("S9 new card has template values", async () => {
     const app = createApp(openDb(":memory:"));
     const card = await (await app.request("/api/cards", post({ title: "A", template: "hard" }))).json();
-    expect(card).toMatchObject({ max_turns: 80, max_budget_usd: 5, permission_mode: "acceptEdits" });
+    expect(card).toMatchObject({ max_turns: 80, max_budget_usd: 5, work_mode: "auto" });
   });
 
   it("S9 rejects an unknown template", async () => {

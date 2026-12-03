@@ -1,6 +1,6 @@
 {
   "name": "claude-board",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -42,5 +42,7 @@
     "typescript": "^5.6.0",
     "vite": "^5.4.0",
     "vitest": "^2.1.0"
-  }
+  },
+  "license": "MIT",
+  "description": "Kanban board that runs headless Claude Code on cards with hard limits"
 }

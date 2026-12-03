@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LogView } from "@/LogView";
+import { fmtTokens } from "@/lib/api";
 
-type RunRow = { id: number; kind: string; status: string; started_at: string; cost_usd: number };
+type RunRow = { id: number; kind: string; status: string; started_at: string; tokens: number; turns: number };
 
 /** Past runs of a card; click one to read its full transcript. */
 export function History({ cardId, refresh }: { cardId: number; refresh: string }) {
@@ -32,7 +33,7 @@ export function History({ cardId, refresh }: { cardId: number; refresh: string }
               <span>#{r.id}</span>
               <Badge variant="outline">{r.kind}</Badge>
               <Badge variant={r.status === "done" ? "secondary" : r.status === "running" ? "default" : "destructive"}>{r.status}</Badge>
-              <span className="ml-auto text-xs text-muted-foreground">{r.started_at}</span>
+              <span className="ml-auto text-xs tabular-nums text-muted-foreground">{fmtTokens(r.tokens)} tokens · {r.turns} turns · {r.started_at}</span>
             </Button>
           </li>
         ))}

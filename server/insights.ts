@@ -1,19 +1,25 @@
 import { execFile } from "node:child_process";
 import type { Db } from "./db.js";
 import { addDays, localDate } from "./scheduler.js";
+import { getAppSettings } from "./appSettings.js";
 
 const ACTIVE = ["Planning", "Reviewing", "Working", "Checking", "Wait-For-Approve", "Failed"];
 
 /** Board-wide numbers for the dashboard: cards per column, running runs, recent runs and runs per day. */
 export function dashboard(db: Db, now = new Date()) {
   const counts = db.prepare(`SELECT "column" AS col, count(*) AS n FROM cards GROUP BY "column"`).all() as { col: string; n: number }[];
-  const runSel = `SELECT r.id, r.card_id, c.title, r.kind, r.status, r.cost_usd, r.started_at, r.ended_at
+  const runSel = `SELECT r.id, r.card_id, c.title, r.kind, r.status, r.cost_usd, r.input_tokens + r.output_tokens AS tokens, r.turns, r.last_activity,
+                  c.max_turns, CAST(c.max_budget_usd * @rate AS INTEGER) AS token_limit, r.started_at, r.ended_at
                   FROM runs r JOIN cards c ON c.id = r.card_id`;
-  const running = db.prepare(`${runSel} WHERE r.status = 'running' ORDER BY r.id DESC`).all();
-  const recent = db.prepare(`${runSel} WHERE r.status != 'running' ORDER BY r.id DESC LIMIT 8`).all();
+  const rate = { rate: getAppSettings(db).tokens_per_usd };
+  const running = db.prepare(`${runSel} WHERE r.status = 'running' ORDER BY r.id DESC`).all(rate);
+  const recent = db.prepare(`${runSel} WHERE r.status != 'running' ORDER BY r.id DESC LIMIT 8`).all(rate);
   const attention = db.prepare(
-    `SELECT id, title, "column" FROM cards WHERE "column" IN ('Wait-For-Approve', 'Failed', 'Reviewing') ORDER BY position, id`,
+    `SELECT id, title, "column", needs_input FROM cards WHERE "column" IN ('Wait-For-Approve', 'Failed', 'Reviewing') OR needs_input = 1 ORDER BY position, id`,
   ).all();
+  const tokensToday = (db.prepare(
+    `SELECT coalesce(sum(input_tokens + output_tokens), 0) AS n FROM runs WHERE date(started_at, 'localtime') = ?`,
+  ).get(localDate(now)) as { n: number }).n;
   const since = addDays(localDate(now), -13);
   const perDay = db.prepare(
     `SELECT date(started_at, 'localtime') AS day, count(*) AS runs, sum(status = 'done') AS ok, sum(status IN ('failed', 'timeout')) AS bad
@@ -31,6 +37,7 @@ export function dashboard(db: Db, now = new Date()) {
     total: counts.reduce((s, c) => s + c.n, 0),
     active: counts.filter((c) => ACTIVE.includes(c.col)).reduce((s, c) => s + c.n, 0),
     scheduled: scheduled.n,
+    tokens_today: tokensToday,
     running, recent, attention, days,
   };
 }

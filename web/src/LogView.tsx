@@ -21,9 +21,9 @@ function Event({ e }: { e: LogEvent }) {
       </div>
     );
     case "tool_result": return <div className={`${box} bg-destructive/10 text-destructive`}>Tool error: {e.text}</div>;
-    case "raw": return <div className={`${box} font-mono text-xs text-amber-700`}>{e.text}</div>;
+    case "raw": return <div className={`${box} font-mono text-xs text-amber-700 dark:text-amber-400`}>{e.text}</div>;
     case "result": return (
-      <div className={`${box} border-2 ${e.ok ? "border-emerald-600" : "border-destructive"}`}>
+      <div className={`${box} border-2 ${e.ok ? "border-emerald-600 dark:border-emerald-500" :"border-destructive"}`}>
         <b>{e.ok ? "Finished" : "Ended with a problem"}</b> · {e.turns} turns · {e.seconds}s
         <div className="my-1 whitespace-pre-wrap">{e.text}</div>
         {e.denials.length > 0 && (

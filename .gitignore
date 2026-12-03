@@ -1,8 +1,16 @@
 node_modules/
 dist/
+coverage/
 *.db
 *.db-*
+*.log
+*.tsbuildinfo
+.vite/
+.DS_Store
 .env
 .env.*
-coverage/
+!.env.example
 .claude/token-log.jsonl
+.claude/settings.local.json
+.claude.json
+.claude-login/
